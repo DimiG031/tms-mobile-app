@@ -46,8 +46,12 @@ object TmsGpsIngress {
       for (location in locations) {
         // Never attribute a provider's older cached fix to a newly selected target.
         if (location.time < cfg.getLong("startedAt")) continue
+        if (!location.latitude.isFinite() || !location.longitude.isFinite() || kotlin.math.abs(location.latitude) > 90 || kotlin.math.abs(location.longitude) > 180) {
+          Log.w("TmsGpsBridge", "ingress.v1 invalid_fix")
+          continue
+        }
         val coords = JSONObject().put("latitude", location.latitude).put("longitude", location.longitude)
-          .put("speed", if (location.hasSpeed()) location.speed.toDouble() else JSONObject.NULL)
+          .put("speed", if (location.hasSpeed() && location.speed.isFinite()) location.speed.toDouble() else JSONObject.NULL)
         val fix = JSONObject().put("timestamp", location.time).put("coords", coords)
         val identity = JSONArray().put(cfg.getString("generation")).put(fix)
         val id = MessageDigest.getInstance("SHA-256").digest(identity.toString().toByteArray(Charsets.UTF_8))
