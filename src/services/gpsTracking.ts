@@ -1,3 +1,5 @@
+import { nativeGpsIngress } from "@/lib/nativeGpsIngress";
+import { newTraceId } from "@/lib/diagnostics";
 import { gpsBridgeCheckpoint } from "@/lib/gpsBridgeCheckpoint";
 import { mobileDiagnostic } from "@/lib/diagnostics";
 import { gpsMeasurement } from "@/lib/gpsMeasurement";
@@ -16,6 +18,8 @@ type GpsTrackingState = {
   owner?: string;
   tourId: string;
   vehicleId: string;
+  generation?: string;
+  startedAt?: number;
 };
 
 
@@ -54,6 +58,10 @@ export async function startGpsTracking(params: { tourId: string; vehicleId: stri
     // Registration alone does not prove that native updates are still running.
     // Reapply options on every explicit start/recovery. Expo updates an existing
     // task and renews its location subscription without deleting queued writes.
+    const previous = await getGpsTrackingState();
+    assertSessionRevision(revision);
+    const target = { ...params, owner, generation: newTraceId(), startedAt: Date.now() };
+    if (nativeGpsIngress.enabled) await nativeGpsIngress.configure({ ...target, committed: false });
     mobileDiagnostic("info", "operation.started", { operation: "gps.native.start" });
     try {
     await Location.startLocationUpdatesAsync(GPS_TASK_NAME, {
@@ -68,14 +76,25 @@ export async function startGpsTracking(params: { tourId: string; vehicleId: stri
         notificationBody: "Sending vehicle position while tour is in transit."
       }
   });
+    mobileDiagnostic("info", "operation.completed", { operation: "gps.native.start" });
+    assertSessionRevision(revision);
+    await AsyncStorage.setItem(TRACKING_STATE_KEY, JSON.stringify(target));
+    assertSessionRevision(revision);
+    if (nativeGpsIngress.enabled) await nativeGpsIngress.configure({ ...target, committed: true });
+    assertSessionRevision(revision);
+    mobileDiagnostic("info", "operation.completed", { operation: "gps.target.saved" });
     } catch (error) {
+      if (nativeGpsIngress.enabled) {
+        // A failed start cannot reassign old measurements. Configuration never clears the journal.
+        const currentOwner = offlineOwner(await readSession(), config.apiUrl);
+        await nativeGpsIngress.configure(currentOwner === owner && previous?.owner === owner && previous.generation && previous.startedAt
+          ? { ...previous, owner, generation: previous.generation, startedAt: previous.startedAt, committed: true } : null);
+        if (previous) await AsyncStorage.setItem(TRACKING_STATE_KEY, JSON.stringify(previous));
+        else await AsyncStorage.removeItem(TRACKING_STATE_KEY);
+      }
       mobileDiagnostic("warn", "operation.failed", { operation: "gps.native.start", errorKind: "unexpected" });
       throw error;
     }
-    mobileDiagnostic("info", "operation.completed", { operation: "gps.native.start" });
-    assertSessionRevision(revision);
-    await AsyncStorage.setItem(TRACKING_STATE_KEY, JSON.stringify({ ...params, owner }));
-    mobileDiagnostic("info", "operation.completed", { operation: "gps.target.saved" });
   });
 }
 
@@ -84,6 +103,7 @@ export async function stopGpsTracking(expectedOwner?: string): Promise<void> {
   await trackingLock(async () => {
     const state = await getGpsTrackingState();
     if (state?.owner && state.owner !== owner) return;
+    if (nativeGpsIngress.enabled) await nativeGpsIngress.configure(null);
     await AsyncStorage.removeItem(TRACKING_STATE_KEY);
     const started = await Location.hasStartedLocationUpdatesAsync(GPS_TASK_NAME);
     if (started) {

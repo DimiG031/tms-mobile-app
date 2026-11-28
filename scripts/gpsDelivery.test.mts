@@ -58,4 +58,13 @@ response=()=>new Response('{}',{status:429});await assert.rejects(api.get('/fixt
 console.log('GPS delivery: durable burst, serial pacing, 429 seconds/date/fallback, reload, storage and owner boundaries pass');
 
 assert.equal(expoCalls, useExpo ? 3 : 0);
+// Native replay uses one durable queue record until server confirmation.
+const ingressBody={measurementId:'a'.repeat(64),timestamp:'2026-01-01T00:00:00Z'};
+const beforeIngress=(await queue.getOfflineWriteQueue()).length;
+await Promise.all([api.storeGpsIngressForOwner(ingressBody,realOwner),api.storeGpsIngressForOwner(ingressBody,realOwner)]);
+await api.flushOfflineWrites();
+assert.equal((await queue.getOfflineWriteQueue()).length,beforeIngress+1);
+await assert.rejects(api.storeGpsIngressForOwner({...ingressBody,timestamp:'changed'},realOwner),/conflict/);
+await assert.rejects(api.storeGpsIngressForOwner(ingressBody,'foreign'));
+
 }
