@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
-for (const useExpo of [false, true]) {
+for (const dev of [true, false]) for (const useExpo of [false, true]) {
 let expoCalls = 0;
 let now = 1800000000000, calls = 0, active = 0, peak = 0, failStorage = false;
 let session: any = { token: 'fixture', user: { id: 'A', companyId: 'C', driverId: 'D' } };
@@ -16,7 +16,7 @@ function runtime() {
   if(modules.has(file)) return modules.get(file);
   const exports:any={};modules.set(file,exports);
   const code=ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-  vm.runInNewContext(code,{exports,Date:Clock,console,__DEV__:true,process:{env:{EXPO_PUBLIC_GPS_EXPO_FETCH:useExpo?"1":"0"}},fetch:transport,require:(name:string)=>{
+  vm.runInNewContext(code,{exports,Date:Clock,console,__DEV__:dev,process:{env:{EXPO_PUBLIC_GPS_RELEASE_PROBE:dev?"0":"1",EXPO_PUBLIC_GPS_EXPO_FETCH:useExpo?"1":"0"}},fetch:transport,require:(name:string)=>{
    if(name==='expo/fetch')return {fetch:async()=>{expoCalls++;return transport();}};
    if(name==='@react-native-async-storage/async-storage')return {default:{getItem:async(k:string)=>storage.get(k)??null,setItem:async(k:string,v:string)=>{if(failStorage)throw Error('disk full');storage.set(k,v)},removeItem:async(k:string)=>storage.delete(k)}};
    if(name==='@/lib/secure-store')return {readSession:async()=>session,getSessionRevision:()=>0,assertSessionRevision:()=>{},replaceSessionIfCurrent:async()=>false,SessionChangedError:class extends Error{}};
