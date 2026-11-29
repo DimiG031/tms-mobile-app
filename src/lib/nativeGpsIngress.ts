@@ -6,13 +6,18 @@ import { offlineOwner } from "@/lib/offline-owner";
 import { readSession, getSessionRevision, assertSessionRevision } from "@/lib/secure-store";
 
 type Target = { owner: string; tourId: string; vehicleId: string; generation: string; startedAt: number; committed: boolean };
-type Native = { tmsGpsConfigureAsync?: (value: string) => Promise<void>; tmsGpsAcknowledgeAsync?: (id: string, owner: string) => Promise<void> };
+type Native = { tmsGpsQuarantineAsync?: (raw: string) => Promise<void>; tmsGpsConfigureAsync?: (value: string) => Promise<void>; tmsGpsAcknowledgeAsync?: (id: string, owner: string) => Promise<void> };
 export const nativeGpsIngress = {
   enabled: typeof process !== "undefined" && process.env.EXPO_PUBLIC_GPS_NATIVE_INGRESS === "1",
   async configure(target: Target | null): Promise<void> {
     const native = requireOptionalNativeModule<Native>("ExpoLocation");
     if (!native?.tmsGpsConfigureAsync) throw new Error("Native GPS ingress rebuild required");
     await native.tmsGpsConfigureAsync(target ? JSON.stringify(target) : "");
+  },
+  async quarantine(value: unknown): Promise<void> {
+    const native = requireOptionalNativeModule<Native>("ExpoLocation");
+    if (!native?.tmsGpsQuarantineAsync) throw new Error("Native GPS quarantine rebuild required");
+    await native.tmsGpsQuarantineAsync(JSON.stringify(value));
   },
   async receive(raw: string): Promise<void> {
     return handoffLock(async () => {

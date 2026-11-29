@@ -8,6 +8,7 @@ export const ingressEdits = [
   ]] },
   { path: locationRoot + 'LocationModule.kt', edits: [[`    Name("ExpoLocation")`, `    Name("ExpoLocation")
     AsyncFunction("tmsGpsConfigureAsync") { value: String -> TmsGpsIngress.configure(mContext, value) }
+    AsyncFunction("tmsGpsQuarantineAsync") { value: String -> check(TmsGpsIngress.quarantine(mContext, value)) { "GPS quarantine could not be saved" } }
     AsyncFunction("tmsGpsAcknowledgeAsync") { id: String, owner: String -> TmsGpsIngress.acknowledge(mContext, id, owner) }`]] },
   { path: locationRoot + 'services/LocationTaskService.kt', edits: [
     ['  private var mKillService = false', '  private var mKillService = false\n  private var tmsForeground = false'],
@@ -25,6 +26,13 @@ export const ingressEdits = [
   //region private`]
   ] },
   { path: locationRoot + 'taskConsumers/LocationTaskConsumer.kt', edits: [
+    ['    executeTaskWithLocationBundles(locationBundles) { jobService.jobFinished(params, false) }', `    if (mTask?.name == "tms-background-gps-task" && TmsGpsIngress.enabled(context)) {
+      // Legacy job locations have no acquisition owner. Preserve them without relabelling.
+      val saved = TmsGpsIngress.quarantineBundles(context, locationBundles)
+      android.os.Handler(android.os.Looper.getMainLooper()).post { jobService.jobFinished(params, !saved) }
+      return true
+    }
+    executeTaskWithLocationBundles(locationBundles) { jobService.jobFinished(params, false) }`],
     ['import expo.modules.location.AppForegroundedSingleton', 'import expo.modules.location.AppForegroundedSingleton\nimport expo.modules.location.TmsGpsIngress'],
     ['    val context = context.applicationContext\n    val data: MutableList<PersistableBundle> = ArrayList()', `    val context = context.applicationContext
     if (mTask?.name == "tms-background-gps-task" && TmsGpsIngress.enabled(context)) {

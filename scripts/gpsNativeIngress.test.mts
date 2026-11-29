@@ -1,3 +1,4 @@
+import { patches, probeSource } from "./lib/gpsNativeProbe.mts";
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { ingressEdits, ingressSource } from './lib/gpsNativeIngress.mts';
@@ -5,6 +6,9 @@ import { ingressKotlin } from './native/gpsIngressSource.mts';
 for(const patch of ingressEdits){
  const source=fs.readFileSync(new URL('../node_modules/'+patch.path,import.meta.url),'utf8');
  const result=ingressSource(source,patch.edits);
+ const probes=patches.find(p=>p.path===patch.path)?.edits ?? [];
+ const probed=probeSource(source,probes);
+ assert.equal(ingressSource(ingressSource(probed,patch.edits),patch.edits,true),probed);
  assert.equal(ingressSource(result,patch.edits),result);
  assert.equal(ingressSource(result,patch.edits,true),source);
  for(const [before,after] of patch.edits){

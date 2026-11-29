@@ -4,13 +4,14 @@ import vm from 'node:vm';
 import ts from 'typescript';
 let revision=0, failStorage=false, failAck=false, nativeMissing=false;
 let owner='owner-a';
+const quarantinedLegacy:string[]=[];
 const pending=new Map<string,unknown>(), ack:string[]=[], stored:string[]=[], cfg:string[]=[];
 const code=ts.transpileModule(fs.readFileSync(new URL('../src/lib/nativeGpsIngress.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const measurement=ts.transpileModule(fs.readFileSync(new URL('../src/lib/gpsMeasurement.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
 const measurementExports:any={};vm.runInNewContext(measurement,{exports:measurementExports});
 const exports:any={};
 vm.runInNewContext(code,{exports,process:{env:{EXPO_PUBLIC_GPS_NATIVE_INGRESS:'1'}},require:(name:string)=>{
- if(name==='expo-modules-core')return {requireOptionalNativeModule:()=>nativeMissing?null:{tmsGpsConfigureAsync:async(raw:string)=>cfg.push(raw),tmsGpsAcknowledgeAsync:async(id:string)=>{if(failAck)throw Error('ack failed');ack.push(id)}}};
+ if(name==='expo-modules-core')return {requireOptionalNativeModule:()=>nativeMissing?null:{tmsGpsQuarantineAsync:async(raw:string)=>{quarantinedLegacy.push(raw)},tmsGpsConfigureAsync:async(raw:string)=>cfg.push(raw),tmsGpsAcknowledgeAsync:async(id:string)=>{if(failAck)throw Error('ack failed');ack.push(id)}}};
  if(name==='@/lib/gpsMeasurement')return measurementExports;
  if(name==='@/lib/config')return {config:{apiUrl:'https://fixture.invalid'}};
  if(name==='@/lib/offline-owner')return {offlineOwner:()=>owner};
@@ -31,6 +32,7 @@ await assert.rejects(bridge.receive(JSON.stringify([{...row,location:{}}])));ass
 await assert.rejects(bridge.receive(JSON.stringify(Array(21).fill(row))));
 nativeMissing=true;await assert.rejects(bridge.receive(raw),/unavailable/);await assert.rejects(bridge.configure(null),/rebuild/);nativeMissing=false;
 await bridge.configure(null);assert.equal(cfg.at(-1),'');
+const beforeLegacy=stored.length;await bridge.quarantine([row.location]);assert.deepEqual(JSON.parse(quarantinedLegacy.at(-1)!),[row.location]);assert.equal(stored.length,beforeLegacy);
 await bridge.configure({owner:'owner-a',tourId:'t',vehicleId:'v',generation:'g',startedAt:1,committed:false});assert.equal(JSON.parse(cfg.at(-1)!).committed,false);
 console.log('Native GPS JS handoff: original owner/target, serialized replay, storage-before-ack and missing-native guards passed (adapter only)');
 let disabled=0;const offExports:any={};

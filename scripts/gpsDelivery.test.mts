@@ -66,5 +66,16 @@ await api.flushOfflineWrites();
 assert.equal((await queue.getOfflineWriteQueue()).length,beforeIngress+1);
 await assert.rejects(api.storeGpsIngressForOwner({...ingressBody,timestamp:'changed'},realOwner),/conflict/);
 await assert.rejects(api.storeGpsIngressForOwner(ingressBody,'foreign'));
+// A terminal receipt conflict is retained for review and cannot starve later GPS.
+for(let attempt=0;attempt<35;attempt++) {
+ now+=5000;
+ await queue.flushOfflineWriteQueue(async(item:any)=>{if(item.body.measurementId)throw Object.assign(new Error('conflict'),{status:409});});
+}
+const blocked=(await queue.getOfflineWriteQueue()).find((item:any)=>item.body.measurementId===ingressBody.measurementId);
+assert.equal(blocked?.blocked,true);assert.equal(blocked?.failureStatus,409);
+await queue.enqueueOfflineWrite({method:'POST',path:'/api/gps-logs',body:{measurementId:'b'.repeat(64),timestamp:'2026-01-02T00:00:00Z'}},realOwner);
+now+=5000;let deliveredFresh=false;
+await queue.flushOfflineWriteQueue(async(item:any)=>{assert.notEqual(item.body.measurementId,ingressBody.measurementId);deliveredFresh=true;});
+assert.equal(deliveredFresh,true);assert.ok((await queue.getOfflineWriteQueue()).some((item:any)=>item.blocked));
 
 }

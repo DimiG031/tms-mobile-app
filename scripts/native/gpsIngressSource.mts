@@ -69,6 +69,33 @@ object TmsGpsIngress {
     }
   }
 
+  @Synchronized fun quarantine(context: Context, raw: String): Boolean {
+    return try {
+      val batch = JSONArray(raw)
+      val key = MessageDigest.getInstance("SHA-256").digest(batch.toString().toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it.toInt() and 255) }
+      val legacy = JSONObject(prefs(context).getString("unattributed", "{}"))
+      legacy.put(key, batch)
+      val saved = prefs(context).edit().putString("unattributed", legacy.toString()).commit()
+      if (saved) Log.i("TmsGpsBridge", "ingress.v1 legacy_preserved")
+      saved
+    } catch (_: Exception) { false }
+  }
+
+  fun quarantineBundles(context: Context, locations: List<Bundle>): Boolean {
+    fun json(bundle: Bundle): JSONObject {
+      val result = JSONObject()
+      for (key in bundle.keySet()) {
+        val value = bundle.get(key)
+        result.put(key, if (value is Bundle) json(value) else value ?: JSONObject.NULL)
+      }
+      return result
+    }
+    val batch = JSONArray()
+    for (location in locations) batch.put(json(location))
+    return quarantine(context, batch.toString())
+  }
+
   @Synchronized fun acknowledge(context: Context, id: String, owner: String) {
     val rows = JSONArray(prefs(context).getString("rows", "[]"))
     val keep = JSONArray()

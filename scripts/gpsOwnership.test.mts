@@ -85,7 +85,8 @@ await assert.rejects(ctx.startGpsTracking({tourId:'FAILED',vehicleId:'VF'}),/com
 assert.deepEqual(await ctx.getGpsTrackingState(),committed);
 assert.equal(configurations.at(-1).generation,committed.generation);
 await ctx.stopGpsTracking();assert.equal(configurations.at(-1),null);
+let quarantined=0;ctx.nativeGpsIngress.quarantine=async()=>{quarantined++};
 let received=0;ctx.nativeGpsIngress.receive=async()=>{received++};
-await taskCallback({data:{locations:[{}]}});assert.equal(received,0);
+await taskCallback({data:{locations:[{}]}});assert.equal(received,0);assert.equal(quarantined,1);
 await taskCallback({data:{tmsGpsIngress:'[]'}});assert.equal(received,1);
 console.log('Native ingress staged start, activation failure rollback, stop and legacy callback guard passed');
