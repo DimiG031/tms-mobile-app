@@ -121,8 +121,9 @@ object TmsGpsIngress {
     }
     if (eligible.isEmpty()) return
     // Latest fix gets a turn alongside historical handoff; IDs never change on replay.
-    val batch = JSONArray().put(eligible.last())
-    for (row in eligible.dropLast(1).take(19)) batch.put(row)
+    val newest = eligible.maxByOrNull { it.getJSONObject("location").getLong("timestamp") } ?: return
+    val batch = JSONArray().put(newest)
+    for (row in eligible.filter { it !== newest }.take(19)) batch.put(row)
     val data = Bundle().apply { putString("tmsGpsIngress", batch.toString()) }
     val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     val wake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tms:gps-ingress")

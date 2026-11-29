@@ -6,6 +6,9 @@ on:
     paths: ['scripts/**gps*', 'scripts/**/gps*', 'src/lib/nativeGpsIngress.ts', 'src/services/gpsTracking.ts', '.github/workflows/gps-native-ingress.yml']
 permissions:
   contents: read
+concurrency:
+  group: gps-native-ingress-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 jobs:
   android:
     runs-on: ubuntu-latest
