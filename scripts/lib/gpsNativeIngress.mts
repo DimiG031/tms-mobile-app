@@ -26,7 +26,7 @@ export const ingressEdits = [
   //region private`]
   ] },
   { path: locationRoot + 'taskConsumers/LocationTaskConsumer.kt', edits: [
-    ['    executeTaskWithLocationBundles(locationBundles) { jobService.jobFinished(params, false) }', `    if (mTask?.name == "tms-background-gps-task" && TmsGpsIngress.enabled(context)) {
+    ['executeTaskWithLocationBundles(locationBundles) { jobService.jobFinished(params, false) }', `if (mTask?.name == "tms-background-gps-task" && TmsGpsIngress.enabled(context)) {
       // Legacy job locations have no acquisition owner. Preserve them without relabelling.
       val saved = TmsGpsIngress.quarantineBundles(context, locationBundles)
       android.os.Handler(android.os.Looper.getMainLooper()).post { jobService.jobFinished(params, !saved) }
