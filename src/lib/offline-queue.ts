@@ -87,6 +87,16 @@ export async function enqueueOfflineWrite(item: Omit<OfflineWriteItem, "id" | "c
   if (!capturedOwner) throw new Error("Za čuvanje zahteva potrebna je prijava.");
   return withStorageLock(async () => {
     const queue = await readQueue();
+    if (item.method === "POST" && item.path === GPS_LOG_PATH) {
+      const measurementId = (item.body as { measurementId?: unknown } | null)?.measurementId;
+      if (typeof measurementId === "string") {
+        const existing = queue.find(entry => entry.owner === capturedOwner && entry.method === "POST" && entry.path === GPS_LOG_PATH && (entry.body as { measurementId?: unknown } | null)?.measurementId === measurementId);
+        if (existing) {
+          if (JSON.stringify(existing.body) !== JSON.stringify(item.body)) throw new Error("GPS measurement key conflict");
+          return existing;
+        }
+      }
+    }
     if (isStopMovement(item.path, item.body)) {
       if (queue.some(entry => entry.owner === capturedOwner && entry.path === item.path && entry.method === "POST")) throw new Error("Zahtev za ovu stanicu već čeka potvrdu servera.");
       const receipt = (await readStopReceipts()).find(entry => entry.owner === capturedOwner && entry.path === item.path);
@@ -192,7 +202,7 @@ async function flushSnapshot(
   let processed = 0;
   let hardStop = false;
   let gpsDeadline = queue.reduce((deadline, item) => item.path === GPS_LOG_PATH ? Math.max(deadline, item.nextAttemptAt ?? 0) : deadline, gpsNextSendAt.get(owner) ?? 0);
-  const gps = queue.filter(item => item.method === "POST" && item.path === GPS_LOG_PATH);
+  const gps = queue.filter(item => !item.blocked && item.method === "POST" && item.path === GPS_LOG_PATH);
   let gpsHistoryNext = gps.some(item => item.gpsHistoryNext === true);
   // Reserve one GPS slot before awaited owner reads: cooldown crossing cannot change its choice.
   let selectedGps: OfflineWriteItem | undefined;
@@ -244,7 +254,7 @@ async function flushSnapshot(
         hardStop = true;
         continue;
       }
-      if (item.method === "POST" && (item.path === "/api/documents" || isStopMovement(item.path, item.body))
+      if (item.method === "POST" && (item.path === "/api/documents" || isStopMovement(item.path, item.body) || (isGps && Boolean((item.body as { measurementId?: unknown } | null)?.measurementId) && (status === 409 || status === 410)))
         && typeof status === "number" && status >= 400 && status < 500 && status !== 408 && status !== 429) {
         nextQueue.push({ ...item, blocked: true, failureStatus: status,
           failureMessage: error instanceof Error ? error.message : "Zahtev nije prihvaćen.",
