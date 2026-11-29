@@ -83,6 +83,7 @@ object TmsGpsIngress {
   }
 
   fun quarantineBundles(context: Context, locations: List<Bundle>): Boolean {
+    return try {
     fun json(bundle: Bundle): JSONObject {
       val result = JSONObject()
       for (key in bundle.keySet()) {
@@ -93,7 +94,8 @@ object TmsGpsIngress {
     }
     val batch = JSONArray()
     for (location in locations) batch.put(json(location))
-    return quarantine(context, batch.toString())
+    quarantine(context, batch.toString())
+    } catch (_: Exception) { false }
   }
 
   @Synchronized fun acknowledge(context: Context, id: String, owner: String) {
@@ -125,7 +127,8 @@ object TmsGpsIngress {
     val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     val wake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tms:gps-ingress")
     wake.acquire(30000L)
-    inFlightUntil = SystemClock.elapsedRealtime() + 30000L
+    // Leave a cooldown after the 30-second wake timeout if JS never replies.
+    inFlightUntil = SystemClock.elapsedRealtime() + 90000L
     val currentAttempt = ++attempt
     try {
       Log.i("TmsGpsBridge", "ingress.v1 dispatch")
