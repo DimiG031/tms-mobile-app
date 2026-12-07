@@ -1,5 +1,5 @@
 import { isStopMovement, isStopActionPath, stopRank } from "@/lib/stopActionState";
-import { readSession } from "@/lib/secure-store";
+import { readSession, getSessionRevision, assertSessionRevision } from "@/lib/secure-store";
 import { config } from "@/lib/config";
 import { offlineOwner } from "@/lib/offline-owner";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -146,6 +146,24 @@ export async function getOfflineWriteQueue(): Promise<OfflineWriteItem[]> {
   const owner = await currentOwner();
   if (!owner) return [];
   return withStorageLock(async () => (await readQueue()).filter(item => item.owner === owner));
+}
+
+/** Read-only inspection: storage corruption or a changed session must never look like an empty queue. */
+export async function inspectOfflineWriteQueue(): Promise<OfflineWriteItem[]> {
+  const revision = getSessionRevision();
+  return withStorageLock(async () => {
+    const owner = await currentOwner();
+    assertSessionRevision(revision);
+    if (!owner) throw new Error("Prijava je potrebna za proveru reda.");
+    const raw = await AsyncStorage.getItem(OFFLINE_QUEUE_KEY);
+    assertSessionRevision(revision);
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.some(item => !item || typeof item !== "object" ||
+      typeof item.id !== "string" || typeof item.path !== "string" || typeof item.method !== "string")) {
+      throw new Error("Lokalni red nije moguće pouzdano pročitati.");
+    }
+    return parsed.filter((item: OfflineWriteItem) => item.owner === owner);
+  });
 }
 
 /** Preserve legacy records; surface their existence without exposing their contents. */
