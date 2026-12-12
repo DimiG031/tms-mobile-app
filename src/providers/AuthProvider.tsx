@@ -65,11 +65,16 @@ export function AuthProvider({ children }: PropsWithChildren) {
       appliedRevision = revision;
     };
     const unsubscribe = subscribeSessionChanges(apply);
-    void readSession().then(() => {
+    const probe = typeof process !== "undefined" && process.env.EXPO_PUBLIC_GPS_RELEASE_PROBE === "1";
+    if (probe) console.info("[TmsStartup] session.hydrate.start");
+    void readSession(probe ? (stage) => console.info("[TmsStartup]", stage) : undefined).then(() => {
       const current = getSessionSnapshot();
       apply(current.session, current.revision);
     }).catch(() => { apply(null, getSessionSnapshot().revision); })
-      .finally(() => { if (active) setIsHydrating(false); });
+      .finally(() => {
+        if (probe) console.info("[TmsStartup] session.hydrate.complete");
+        if (active) setIsHydrating(false);
+      });
     return () => { active = false; unsubscribe(); };
   }, []);
 

@@ -1,0 +1,47 @@
+name: GPS native ingress candidate
+on:
+  push:
+    branches: ['gps/native-ingress-candidate']
+  pull_request:
+    paths: ['scripts/**gps*', 'scripts/**/gps*', 'src/lib/nativeGpsIngress.ts', 'src/services/gpsTracking.ts', '.github/workflows/gps-native-ingress.yml']
+permissions:
+  contents: read
+concurrency:
+  group: gps-native-ingress-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CI: '1'
+      EXPO_PUBLIC_API_URL: https://fixture.invalid
+      EXPO_PUBLIC_GPS_RELEASE_PROBE: '1'
+      EXPO_PUBLIC_GPS_EXPO_FETCH: '1'
+      EXPO_PUBLIC_GPS_NATIVE_INGRESS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+      - run: npm ci
+      - run: npm run typecheck
+      - run: for f in scripts/*.test.mts; do node "$f" || exit 1; done
+      - name: Force modified Expo modules to build from source in this CI workspace
+        run: node -e 'const fs=require("fs");const p=require("./package.json");p.expo={...p.expo,autolinking:{...p.expo?.autolinking,android:{...p.expo?.autolinking?.android,buildFromSource:["expo-location","expo-task-manager","unimodules-app-loader"]}}};fs.writeFileSync("package.json",JSON.stringify(p,null,2));'
+      - run: node scripts/gpsNativeProbe.mts --development
+      - run: node scripts/gpsNativeRepair.mts --development
+      - run: node scripts/gpsTaskPreferences.mts --apply
+      - run: node scripts/gpsNativeIngress.mts --apply
+      - run: npx expo prebuild --platform android --no-install
+      - name: Compile patched native Kotlin and consuming application
+        working-directory: android
+        run: ./gradlew :expo-location:compileReleaseKotlin :app:compileReleaseKotlin -PreactNativeArchitectures=x86_64 --console=plain

@@ -32,7 +32,12 @@ function SplashHider() {
   const { isHydrating } = useAuth();
   useEffect(() => {
     if (!isHydrating) {
-      SplashScreen.hideAsync().catch(() => undefined);
+      const probe = process.env.EXPO_PUBLIC_GPS_RELEASE_PROBE === "1";
+      if (probe) console.info("[TmsStartup] splash.hide.start");
+      void SplashScreen.hideAsync().then(
+        () => { if (probe) console.info("[TmsStartup] splash.hide.complete"); },
+        () => { if (probe) console.info("[TmsStartup] splash.hide.failed"); }
+      );
     }
   }, [isHydrating]);
   return null;

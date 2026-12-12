@@ -1,5 +1,5 @@
 import { isStopMovement, isStopActionPath, stopRank } from "@/lib/stopActionState";
-import { readSession } from "@/lib/secure-store";
+import { readSession, getSessionRevision, assertSessionRevision } from "@/lib/secure-store";
 import { config } from "@/lib/config";
 import { offlineOwner } from "@/lib/offline-owner";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -87,6 +87,16 @@ export async function enqueueOfflineWrite(item: Omit<OfflineWriteItem, "id" | "c
   if (!capturedOwner) throw new Error("Za čuvanje zahteva potrebna je prijava.");
   return withStorageLock(async () => {
     const queue = await readQueue();
+    if (item.method === "POST" && item.path === GPS_LOG_PATH) {
+      const measurementId = (item.body as { measurementId?: unknown } | null)?.measurementId;
+      if (typeof measurementId === "string") {
+        const existing = queue.find(entry => entry.owner === capturedOwner && entry.method === "POST" && entry.path === GPS_LOG_PATH && (entry.body as { measurementId?: unknown } | null)?.measurementId === measurementId);
+        if (existing) {
+          if (JSON.stringify(existing.body) !== JSON.stringify(item.body)) throw new Error("GPS measurement key conflict");
+          return existing;
+        }
+      }
+    }
     if (isStopMovement(item.path, item.body)) {
       if (queue.some(entry => entry.owner === capturedOwner && entry.path === item.path && entry.method === "POST")) throw new Error("Zahtev za ovu stanicu već čeka potvrdu servera.");
       const receipt = (await readStopReceipts()).find(entry => entry.owner === capturedOwner && entry.path === item.path);
@@ -136,6 +146,24 @@ export async function getOfflineWriteQueue(): Promise<OfflineWriteItem[]> {
   const owner = await currentOwner();
   if (!owner) return [];
   return withStorageLock(async () => (await readQueue()).filter(item => item.owner === owner));
+}
+
+/** Read-only inspection: storage corruption or a changed session must never look like an empty queue. */
+export async function inspectOfflineWriteQueue(): Promise<OfflineWriteItem[]> {
+  const revision = getSessionRevision();
+  return withStorageLock(async () => {
+    const owner = await currentOwner();
+    assertSessionRevision(revision);
+    if (!owner) throw new Error("Prijava je potrebna za proveru reda.");
+    const raw = await AsyncStorage.getItem(OFFLINE_QUEUE_KEY);
+    assertSessionRevision(revision);
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.some(item => !item || typeof item !== "object" ||
+      typeof item.id !== "string" || typeof item.path !== "string" || typeof item.method !== "string")) {
+      throw new Error("Lokalni red nije moguće pouzdano pročitati.");
+    }
+    return parsed.filter((item: OfflineWriteItem) => item.owner === owner);
+  });
 }
 
 /** Preserve legacy records; surface their existence without exposing their contents. */
@@ -192,7 +220,7 @@ async function flushSnapshot(
   let processed = 0;
   let hardStop = false;
   let gpsDeadline = queue.reduce((deadline, item) => item.path === GPS_LOG_PATH ? Math.max(deadline, item.nextAttemptAt ?? 0) : deadline, gpsNextSendAt.get(owner) ?? 0);
-  const gps = queue.filter(item => item.method === "POST" && item.path === GPS_LOG_PATH);
+  const gps = queue.filter(item => !item.blocked && item.method === "POST" && item.path === GPS_LOG_PATH);
   let gpsHistoryNext = gps.some(item => item.gpsHistoryNext === true);
   // Reserve one GPS slot before awaited owner reads: cooldown crossing cannot change its choice.
   let selectedGps: OfflineWriteItem | undefined;
@@ -244,7 +272,7 @@ async function flushSnapshot(
         hardStop = true;
         continue;
       }
-      if (item.method === "POST" && (item.path === "/api/documents" || isStopMovement(item.path, item.body))
+      if (item.method === "POST" && (item.path === "/api/documents" || isStopMovement(item.path, item.body) || (isGps && Boolean((item.body as { measurementId?: unknown } | null)?.measurementId) && (status === 409 || status === 410)))
         && typeof status === "number" && status >= 400 && status < 500 && status !== 408 && status !== 429) {
         nextQueue.push({ ...item, blocked: true, failureStatus: status,
           failureMessage: error instanceof Error ? error.message : "Zahtev nije prihvaćen.",
