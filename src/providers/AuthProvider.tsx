@@ -65,7 +65,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       appliedRevision = revision;
     };
     const unsubscribe = subscribeSessionChanges(apply);
-    const probe = process.env.EXPO_PUBLIC_GPS_RELEASE_PROBE === "1";
+    const probe = typeof process !== "undefined" && process.env.EXPO_PUBLIC_GPS_RELEASE_PROBE === "1";
     if (probe) console.info("[TmsStartup] session.hydrate.start");
     void readSession(probe ? (stage) => console.info("[TmsStartup]", stage) : undefined).then(() => {
       const current = getSessionSnapshot();
