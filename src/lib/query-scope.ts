@@ -27,13 +27,13 @@ export function scopedQueryStorage(storage: QueryStorage, active: () => boolean)
   };
 }
 
-/** Only a connection failure may retain the last successful result for the offline Home screen. */
+/** Only a connection failure may retain the last successful result for the supported offline screens. */
 export function shouldRetainOfflineHomeQuery(query: {
   queryKey: readonly unknown[];
   state: { status: string; data: unknown; error: unknown };
 }): boolean {
   const [name] = query.queryKey;
-  if (name !== "dashboard" && name !== "tour-stops") return false;
+  if (name !== "dashboard" && name !== "tour-stops" && name !== "tour-details") return false;
   const { status, data, error } = query.state;
   if (status !== "error" || data === undefined || !error || typeof error !== "object") return false;
 
