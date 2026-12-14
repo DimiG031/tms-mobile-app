@@ -1,3 +1,6 @@
+import { AppState } from "react-native";
+import { normalizeTourDetailsPayload } from "@/lib/api-normalizers";
+import { activeDriverIdOf, crewRole } from "@/lib/crew";
 import { nativeGpsIngress } from "@/lib/nativeGpsIngress";
 import { newTraceId } from "@/lib/diagnostics";
 import { gpsBridgeCheckpoint } from "@/lib/gpsBridgeCheckpoint";
@@ -32,6 +35,60 @@ function trackingLock<T>(work: () => Promise<T>): Promise<T> {
   trackingTail = result.catch(() => undefined);
   return result;
 }
+function startNativeLocationUpdates(): Promise<void> {
+  return Location.startLocationUpdatesAsync(GPS_TASK_NAME, {
+    // Vehicle tracking needs fresh precise fixes, including a GPS-only emulator.
+    accuracy: Location.Accuracy.High,
+    timeInterval: 30_000,
+    distanceInterval: 0,
+    pausesUpdatesAutomatically: false,
+    showsBackgroundLocationIndicator: true,
+    foregroundService: {
+      notificationTitle: "TMS GPS tracking active",
+      notificationBody: "Sending vehicle position while tour is in transit."
+    }
+  });
+}
+
+export async function resumeGpsTracking(expectedRevision: number): Promise<boolean> {
+  if (!nativeGpsIngress.enabled || AppState.currentState !== "active") return false;
+  const session = await readSession();
+  assertSessionRevision(expectedRevision);
+  const owner = offlineOwner(session, config.apiUrl);
+  const driverId = session?.user.driverId;
+  if (!session?.token || session.user.active === false || !owner || !driverId) return false;
+
+  const saved = await getGpsTrackingState();
+  if (saved?.owner !== owner || !saved.tourId || !saved.vehicleId || !saved.generation ||
+      !saved.startedAt || !Number.isFinite(saved.startedAt)) return false;
+
+  assertSessionRevision(expectedRevision);
+  const tour = normalizeTourDetailsPayload(await api.get<unknown>(`/api/tours/${encodeURIComponent(saved.tourId)}`));
+  if (!tour || tour.id !== saved.tourId || tour.vehicleId !== saved.vehicleId ||
+      tour.status !== "IN_TRANSIT" || activeDriverIdOf(tour) !== driverId) return false;
+  const role = crewRole(tour, driverId);
+  if (role !== "MAIN" && role !== "CO_DRIVER") return false;
+
+  const [foreground, background] = await Promise.all([
+    Location.getForegroundPermissionsAsync(),
+    Location.getBackgroundPermissionsAsync()
+  ]);
+  if (!foreground.granted || !background.granted) return false;
+
+  return trackingLock(async () => {
+    assertSessionRevision(expectedRevision);
+    const current = await getGpsTrackingState();
+    assertSessionRevision(expectedRevision);
+    if (AppState.currentState !== "active" || current?.owner !== owner ||
+        current.tourId !== saved.tourId || current.vehicleId !== saved.vehicleId ||
+        current.generation !== saved.generation || current.startedAt !== saved.startedAt) return false;
+
+    await startNativeLocationUpdates();
+    assertSessionRevision(expectedRevision);
+    return true;
+  });
+}
+
 export async function startGpsTracking(params: { tourId: string; vehicleId: string }, expectedRevision = getSessionRevision()): Promise<void> {
   const revision = expectedRevision;
   const owner = offlineOwner(await readSession(), config.apiUrl);
@@ -64,18 +121,7 @@ export async function startGpsTracking(params: { tourId: string; vehicleId: stri
     if (nativeGpsIngress.enabled) await nativeGpsIngress.configure({ ...target, committed: false });
     mobileDiagnostic("info", "operation.started", { operation: "gps.native.start" });
     try {
-    await Location.startLocationUpdatesAsync(GPS_TASK_NAME, {
-      // Vehicle tracking needs fresh precise fixes, including a GPS-only emulator.
-      accuracy: Location.Accuracy.High,
-      timeInterval: 30_000,
-      distanceInterval: 0,
-      pausesUpdatesAutomatically: false,
-      showsBackgroundLocationIndicator: true,
-      foregroundService: {
-        notificationTitle: "TMS GPS tracking active",
-        notificationBody: "Sending vehicle position while tour is in transit."
-      }
-  });
+      await startNativeLocationUpdates();
     mobileDiagnostic("info", "operation.completed", { operation: "gps.native.start" });
     assertSessionRevision(revision);
     await AsyncStorage.setItem(TRACKING_STATE_KEY, JSON.stringify(target));
