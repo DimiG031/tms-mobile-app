@@ -148,6 +148,7 @@ export default function DriverHomeScreen() {
   const insets = useSafeAreaInsets();
 
   const active = data?.activeTour;
+  const tourStateUnknown = !data && (isError || isLoading);
   const activeId = active?.id;
 
   const stopsQuery = useTourStops(activeId);
@@ -248,13 +249,13 @@ export default function DriverHomeScreen() {
             </Text>
             <View className="rounded-full px-3 py-1" style={{ backgroundColor: activeStatusTone.bg }}>
               <Text className="text-xs font-semibold" style={{ color: activeStatusTone.text }}>
-                {active ? translateTourStatus(active.status) : "Nema"}
+                {active ? translateTourStatus(active.status) : tourStateUnknown ? "Nepoznato" : "Nema"}
               </Text>
             </View>
           </View>
 
           <Text className="mt-2 text-2xl font-extrabold" style={{ color: theme.text.primary }}>
-            {active ? formatRouteLabel(active.routeLabel) : "Nema aktivne ture"}
+            {active ? formatRouteLabel(active.routeLabel) : tourStateUnknown ? "Status ture nije dostupan" : "Nema aktivne ture"}
           </Text>
           {readOnlyCrew ? (
             <View className="mt-1.5 self-start rounded-full px-2.5 py-1" style={{ backgroundColor: theme.surface.subtle }}>
@@ -266,7 +267,7 @@ export default function DriverHomeScreen() {
           ) : null}
 
           <Text className="mt-0.5 text-sm" style={{ color: theme.text.secondary }}>
-            {active ? formatTourDateShort(active.dateLabel) : "Trenutno nema ture u toku."}
+            {active ? formatTourDateShort(active.dateLabel) : isLoading ? "Učitavanje aktivne ture..." : tourStateUnknown ? "Osveži podatke kada se veza vrati." : "Trenutno nema ture u toku."}
           </Text>
 
           {active ? (
