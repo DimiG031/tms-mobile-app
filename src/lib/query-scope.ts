@@ -26,3 +26,19 @@ export function scopedQueryStorage(storage: QueryStorage, active: () => boolean)
     removeItem: async (key: string) => { if (active()) await storage.removeItem(key); }
   };
 }
+
+/** Only a connection failure may retain the last successful result for the offline Home screen. */
+export function shouldRetainOfflineHomeQuery(query: {
+  queryKey: readonly unknown[];
+  state: { status: string; data: unknown; error: unknown };
+}): boolean {
+  const [name] = query.queryKey;
+  if (name !== "dashboard" && name !== "tour-stops") return false;
+  const { status, data, error } = query.state;
+  if (status !== "error" || data === undefined || !error || typeof error !== "object") return false;
+
+  const failure = error as { isNetwork?: boolean; status?: number; isInactive?: boolean };
+  if (failure.isInactive) return false;
+  return failure.isNetwork === true || failure.status === 502 ||
+    failure.status === 503 || failure.status === 504;
+}
