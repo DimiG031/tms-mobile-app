@@ -4,7 +4,7 @@ let session:any={token:'A',user:{id:'A',companyId:'C',driverId:'D'}},revision=0,
 const diagnosticEvents:any[]=[];
 const nativeOptions:any[]=[];
 const checkpoints:string[]=[];
-const ctx=vm.createContext({gpsBridgeCheckpoint:(stage:string)=>checkpoints.push(stage),mobileDiagnostic:(...args:any[])=>diagnosticEvents.push(args),readSession:async()=>session,getSessionRevision:()=>revision,assertSessionRevision:(r:number)=>{if(r!==revision)throw new Error('session changed')},config:{apiUrl:'https://fixture.invalid'},AsyncStorage:{getItem:async(k:string)=>storage.get(k)??null,setItem:async(k:string,v:string)=>storage.set(k,v),removeItem:async(k:string)=>storage.delete(k)},api:{postQueuedForOwner:async(...args:any[])=>sent.push(args)},Location:{Accuracy:{Balanced:1,High:2},requestForegroundPermissionsAsync:async()=>({status:'granted'}),requestBackgroundPermissionsAsync:async()=>({status:'granted'}),hasStartedLocationUpdatesAsync:async()=>false,startLocationUpdatesAsync:async(_task:string,options:any)=>{nativeOptions.push(options)},stopLocationUpdatesAsync:async()=>{stops++}}});
+const ctx=vm.createContext({nativeGpsIngress:{enabled:false},newTraceId:()=>"generation-fixture",gpsBridgeCheckpoint:(stage:string)=>checkpoints.push(stage),mobileDiagnostic:(...args:any[])=>diagnosticEvents.push(args),readSession:async()=>session,getSessionRevision:()=>revision,assertSessionRevision:(r:number)=>{if(r!==revision)throw new Error('session changed')},config:{apiUrl:'https://fixture.invalid'},AsyncStorage:{getItem:async(k:string)=>storage.get(k)??null,setItem:async(k:string,v:string)=>storage.set(k,v),removeItem:async(k:string)=>storage.delete(k)},api:{postQueuedForOwner:async(...args:any[])=>sent.push(args)},Location:{Accuracy:{Balanced:1,High:2},requestForegroundPermissionsAsync:async()=>({status:'granted'}),requestBackgroundPermissionsAsync:async()=>({status:'granted'}),hasStartedLocationUpdatesAsync:async()=>false,startLocationUpdatesAsync:async(_task:string,options:any)=>{nativeOptions.push(options)},stopLocationUpdatesAsync:async()=>{stops++}}});
 vm.runInContext(stripTypeScriptTypes(clean('../src/lib/gpsMeasurement.ts')+'\n'+clean('../src/lib/offline-owner.ts')+'\n'+clean('../src/services/gpsTracking.ts')),ctx);
 await ctx.startGpsTracking({tourId:'T',vehicleId:'V'});const ownerA=(await ctx.getGpsTrackingState()).owner;assert.ok(ownerA);
 assert.equal(nativeOptions[0].accuracy,ctx.Location.Accuracy.High);
@@ -68,3 +68,25 @@ assert.ok(!JSON.stringify(diagnosticEvents).includes('SENSITIVE'));
 console.log('GPS diagnostics distinguish callback errors, empty fixes and send failure without payloads passed');
 
 assert.ok(checkpoints.includes("received"));assert.ok(checkpoints.includes("identity"));assert.ok(checkpoints.includes("submit"));assert.ok(checkpoints.includes("done"));assert.ok(checkpoints.includes("failed"));
+
+// Candidate registration is staged, then committed only after native start and durable target.
+const configurations:any[]=[];let generation=0;
+ctx.newTraceId=()=>`generation-${++generation}`;
+ctx.nativeGpsIngress.enabled=true;
+ctx.nativeGpsIngress.configure=async(value:any)=>{configurations.push(value)};
+ctx.Location.startLocationUpdatesAsync=async()=>{assert.equal(configurations.at(-1).committed,false)};
+await ctx.startGpsTracking({tourId:'NATIVE',vehicleId:'VN'});
+const committed=await ctx.getGpsTrackingState();
+assert.equal(configurations.at(-1).committed,true);
+assert.equal(configurations.at(-1).generation,committed.generation);
+let failCommit=true;
+ctx.nativeGpsIngress.configure=async(value:any)=>{if(value?.committed && value.generation!==committed.generation && failCommit){failCommit=false;throw Error('commit failure')}configurations.push(value)};
+await assert.rejects(ctx.startGpsTracking({tourId:'FAILED',vehicleId:'VF'}),/commit failure/);
+assert.deepEqual(await ctx.getGpsTrackingState(),committed);
+assert.equal(configurations.at(-1).generation,committed.generation);
+await ctx.stopGpsTracking();assert.equal(configurations.at(-1),null);
+let quarantined=0;ctx.nativeGpsIngress.quarantine=async()=>{quarantined++};
+let received=0;ctx.nativeGpsIngress.receive=async()=>{received++};
+await taskCallback({data:{locations:[{}]}});assert.equal(received,0);assert.equal(quarantined,1);
+await taskCallback({data:{tmsGpsIngress:'[]'}});assert.equal(received,1);
+console.log('Native ingress staged start, activation failure rollback, stop and legacy callback guard passed');

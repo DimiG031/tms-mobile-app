@@ -398,6 +398,17 @@ export const api = {
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
   delete: <T>(path: string) => request<T>("DELETE", path),
   postQueued: <T>(path: string, body?: unknown) => writeQueued<T>("POST", path, body),
+  storeGpsIngressForOwner: async (body: { measurementId: string }, requiredOwner: string): Promise<void> => {
+    const revision = getSessionRevision();
+    const owner = offlineOwner(await readSession(), config.apiUrl);
+    assertSessionRevision(revision);
+    if (!owner || owner !== requiredOwner) throw new SessionChangedError();
+    if (!/^[a-f0-9]{64}$/.test(body.measurementId)) throw new Error("Invalid GPS measurement identity");
+    await enqueueOfflineWrite({ method: "POST", path: "/api/gps-logs", body, traceId: newTraceId() }, owner);
+    assertSessionRevision(revision);
+    // One existing sender. Handoff does not wait on a network/refresh callback.
+    void flushQueuedWritesInternal().catch(() => undefined);
+  },
   postQueuedForOwner: <T>(path: string, body: unknown, owner: string) => writeQueued<T>("POST", path, body, owner),
   patchQueued: <T>(path: string, body?: unknown) => writeQueued<T>("PATCH", path, body),
   deleteQueued: <T>(path: string) => writeQueued<T>("DELETE", path),

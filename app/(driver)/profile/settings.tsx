@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { GpsQueueInspection } from "@/components/GpsQueueInspection";
 import { Stack } from "expo-router";
 import { ActivityIndicator, Alert, ScrollView, Switch } from "react-native";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -395,6 +396,7 @@ export default function ProfileSettingsScreen() {
       <Text className="mt-1 text-sm" style={{ color: theme.text.secondary }}>
         Navigacija, nalog i korisnička podešavanja.
       </Text>
+      <GpsQueueInspection />
 
       {mobileProfileQuery.isLoading ? (
         <ActivityIndicator color={theme.accent.primary} style={{ marginVertical: 24 }} />

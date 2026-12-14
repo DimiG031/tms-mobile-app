@@ -52,9 +52,20 @@ function validSession(value: unknown): value is AuthSession {
       typeof user.companyId === "string" && (user.driverId == null || typeof user.driverId === "string") &&
       (user.role == null || typeof user.role === "string") && (user.active == null || typeof user.active === "boolean"));
 }
-async function readRaw(): Promise<AuthSession | null> {
+type SessionReadStage = "session.lock.acquired" | "session.storage.start" |
+  "session.storage.complete" | "session.storage.failed";
+
+async function readRaw(report?: (stage: SessionReadStage) => void): Promise<AuthSession | null> {
   if (locallySignedOut) return null;
-  const raw = await SecureStore.getItemAsync(SESSION_KEY);
+  report?.("session.storage.start");
+  let raw: string | null;
+  try {
+    raw = await SecureStore.getItemAsync(SESSION_KEY);
+  } catch (error) {
+    report?.("session.storage.failed");
+    throw error;
+  }
+  report?.("session.storage.complete");
   if (locallySignedOut) return null;
   if (!raw) return null;
   try { const value: unknown = JSON.parse(raw); return validSession(value) ? value : null; }
@@ -68,8 +79,13 @@ async function writeRaw(next: AuthSession | null): Promise<void> {
   if (next) await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(next));
   else await SecureStore.deleteItemAsync(SESSION_KEY);
 }
-export function readSession(): Promise<AuthSession | null> {
-  return sessionLock(async () => { const next = await readRaw(); observe(next); return next; });
+export function readSession(report?: (stage: SessionReadStage) => void): Promise<AuthSession | null> {
+  return sessionLock(async () => {
+    report?.("session.lock.acquired");
+    const next = await readRaw(report);
+    observe(next);
+    return next;
+  });
 }
 export async function saveSession(session: AuthSession): Promise<void> {
   if (!(await saveSessionForIntent(session, beginSessionChange()))) throw new SessionChangedError();

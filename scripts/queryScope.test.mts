@@ -12,7 +12,7 @@ active=true;const delayed=c.scopedQueryStorage({...raw,getItem:()=>new Promise<s
 // Execute the original provider with React/Query adapters to check its wiring.
 let session:any=a,revision=1;const clients:any[]=[],effects:any[]=[],keys:string[]=[];
 const jsx=(type:any,props:any,key:any)=>({type,props,key});
-const queryModules={QueryClient:class {cleared=false;canceled=false;constructor(){clients.push(this)}cancelQueries(){this.canceled=true;return Promise.resolve()}clear(){this.cleared=true}},QueryClientProvider:'public-provider'};
+const queryModules={defaultShouldDehydrateQuery:(q:any)=>q.state.status==='success',QueryClient:class {cleared=false;canceled=false;constructor(){clients.push(this)}cancelQueries(){this.canceled=true;return Promise.resolve()}clear(){this.cleared=true}},QueryClientProvider:'public-provider'};
 const exports:any={};const provider=ts.transpileModule(fs.readFileSync(new URL('../src/providers/QueryProvider.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
 vm.runInNewContext(provider,{exports,require:(name:string)=>{
  if(name==='react')return {useState:(fn:any)=>[fn(),()=>{}],useEffect:(fn:any)=>effects.push(fn)};
@@ -29,6 +29,17 @@ vm.runInNewContext(provider,{exports,require:(name:string)=>{
 }});
 const rootA=exports.QueryProvider({children:'app'}),scopeA=rootA.type(rootA.props);assert.equal(scopeA.type,'private-provider');assert.equal(scopeA.props.persistOptions.dehydrateOptions.shouldDehydrateMutation(),false);
 const oldPersister=scopeA.props.persistOptions.persister;
+const retained = {queryKey:['dashboard'],state:{status:'error',data:{activeTour:{id:'tour-a'}},dataUpdatedAt:123,error:{status:502,message:'internal'}}};
+const policy = scopeA.props.persistOptions.dehydrateOptions.shouldDehydrateQuery;
+assert.equal(policy(retained),true);
+assert.equal(policy({...retained,queryKey:['tour-stops','tour-a']}),true);
+assert.equal(policy({...retained,queryKey:['profile']}),false);
+assert.equal(policy({...retained,state:{...retained.state,data:undefined}}),false);
+for(const status of [401,403,404]) assert.equal(policy({...retained,state:{...retained.state,error:{status}}}),false);
+const restored=JSON.parse(oldPersister.serialize({clientState:{queries:[retained],mutations:[]}})).clientState.queries[0].state;
+assert.equal(restored.status,'success');assert.equal(restored.error,null);
+assert.equal(restored.dataUpdatedAt,123);assert.equal(restored.isInvalidated,true);
+assert.equal(restored.data.activeTour.id,'tour-a');
 session=b;revision=2;const rootB=exports.QueryProvider({children:'app'}),scopeB=rootB.type(rootB.props);assert.notEqual(rootA.key,rootB.key);assert.notEqual(scopeA.props.client,scopeB.props.client);assert.notEqual(keys[0],keys[1]);assert.equal(await oldPersister.storage.getItem(keys[0]),null);
 session=null;revision=3;const guest=exports.QueryProvider({children:'login'});assert.equal(guest.type(guest.props).type,'public-provider');assert.ok(!keys.includes('tms-query-cache'));
 for(const effect of effects){const cleanup=effect();if(typeof cleanup==='function')cleanup()}

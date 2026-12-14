@@ -1,3 +1,4 @@
+import { nativeGpsIngress } from "@/lib/nativeGpsIngress";
 import { gpsBridgeCheckpoint } from "@/lib/gpsBridgeCheckpoint";
 import { mobileDiagnostic } from "@/lib/diagnostics";
 import * as TaskManager from "expo-task-manager";
@@ -12,6 +13,24 @@ TaskManager.defineTask(GPS_TASK_NAME, async ({ data, error }) => {
     return;
   }
 
+  if (nativeGpsIngress.enabled) {
+    const raw = (data as { tmsGpsIngress?: unknown } | undefined)?.tmsGpsIngress;
+    // Old scheduler batches have no acquisition identity: do not relabel them with a new target.
+    if (typeof raw !== "string") {
+      const legacy = (data as { locations?: unknown } | undefined)?.locations;
+      if (Array.isArray(legacy) && legacy.length) await nativeGpsIngress.quarantine(legacy);
+      return;
+    }
+    try {
+      await nativeGpsIngress.receive(raw);
+      gpsBridgeCheckpoint("done");
+    } catch (error) {
+      gpsBridgeCheckpoint("failed");
+      mobileDiagnostic("warn", "operation.failed", { operation: "gps.ingress.handoff", errorKind: "unexpected" });
+      throw error;
+    }
+    return;
+  }
   const locations = (data as { locations?: Location.LocationObject[] } | undefined)?.locations ?? [];
   if (!locations.length) {
     mobileDiagnostic("info", "operation.completed", { operation: "gps.task.empty" });
