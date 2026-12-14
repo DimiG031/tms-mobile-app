@@ -17,6 +17,7 @@ import { crewBadgeLabel } from "@/lib/crew";
 import { useTourAccess } from "@/queries/useCrew";
 import { useAuth } from "@/providers/AuthProvider";
 import { useChatThreads } from "@/queries/useChat";
+import { ApiError } from "@/lib/api";
 import { useDashboardData } from "@/queries/useDashboardData";
 import { useExpenseSheet } from "@/queries/useExpenseSheet";
 import { useMobileDriverProfile } from "@/queries/useMobileDriverProfile";
@@ -139,7 +140,9 @@ export default function DriverHomeScreen() {
   const theme = useTheme();
   const { session } = useAuth();
   const router = useRouter();
-  const { data, isLoading, isError, refetch: refetchDashboard } = useDashboardData();
+  const { data: dashboardData, error, isLoading, isError, refetch: refetchDashboard } = useDashboardData();
+  const accessRejected = error instanceof ApiError && [401, 403, 404].includes(error.status);
+  const data = accessRejected ? undefined : dashboardData;
   const { data: mobileProfile } = useMobileProfile(Boolean(session));
   const driverId = mobileProfile?.user.driverId ?? session?.user.driverId ?? null;
   const driverProfileQuery = useMobileDriverProfile(Boolean(driverId));
@@ -186,7 +189,8 @@ export default function DriverHomeScreen() {
   const companyName = mobileProfile?.company?.name ?? driverProfileQuery.data?.company?.name ?? null;
 
   const month = summaryQuery.data?.month;
-  const stops = stopsQuery.data ?? [];
+  const stopsAccessRejected = stopsQuery.error instanceof ApiError && [401, 403, 404].includes(stopsQuery.error.status);
+  const stops = stopsAccessRejected ? [] : stopsQuery.data ?? [];
   const nextStop = nextStopOf(stops.map(stop => ({ ...stop, status: stopActionState(stop.status, actionSnapshot.data?.receipts.find(receipt => stopIdFromPath(receipt.path) === stop.id)?.status).status ?? stop.status })));
   const checklist = checklistQuery.data;
   const sheet = expenseQuery.data;
