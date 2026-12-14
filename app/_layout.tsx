@@ -24,7 +24,7 @@ import {
   type NotificationResponse,
   withNotificationSource
 } from "@/services/notifications";
-import { startGpsQueueSyncLoop } from "@/services/gpsTracking";
+import { resumeGpsTracking, startGpsQueueSyncLoop } from "@/services/gpsTracking";
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -159,6 +159,35 @@ function NotificationBridge() {
   return null;
 }
 
+function GpsTrackingResume() {
+  const { isHydrating, session, sessionRevision } = useAuth();
+  const driverId = session?.user.driverId;
+
+  useEffect(() => {
+    if (isHydrating || !driverId) return;
+    let pending = false;
+    let resumed = false;
+    const resume = async () => {
+      if (pending || resumed || AppState.currentState !== "active") return;
+      pending = true;
+      try {
+        resumed = await resumeGpsTracking(sessionRevision);
+      } catch {
+        // A later foreground activation can retry after a transient failure.
+      } finally {
+        pending = false;
+      }
+    };
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void resume();
+    });
+    void resume();
+    return () => subscription.remove();
+  }, [driverId, isHydrating, sessionRevision]);
+
+  return null;
+}
+
 function OfflineDocumentDeliveryNotice() {
   const { session } = useAuth();
   const queryClient = useQueryClient();
@@ -206,6 +235,7 @@ export default function RootLayout() {
         <QueryProvider>
           <ThemeProvider>
             <SplashHider />
+            <GpsTrackingResume />
             <OfflineDocumentDeliveryNotice />
             <NotificationBridge />
             <Slot />
